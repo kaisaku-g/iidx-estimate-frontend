@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IIDX ☆12 到達確率ヒートマップ</title>
+  <style>
+    :root {
+      --bg: #14161a;
+      --panel: #1c2026;
+      --panel-2: #232831;
+      --fg: #e7ebf0;
+      --muted: #9aa4b2;
+      --accent: #4fa3ff;
+      --accent-2: #7c5cff;
+      --ok: #4ec98a;
+      --err: #ff6b6b;
+      --border: #2d333d;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+    h1 { font-size: 1.4rem; margin: 0 0 4px; }
+    .sub { color: var(--muted); font-size: .9rem; margin: 0 0 24px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 20px; margin-bottom: 20px; }
+    label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 8px; }
+    .drop { border: 2px dashed var(--border); border-radius: 10px; padding: 28px 16px;
+      text-align: center; cursor: pointer; transition: border-color .15s, background .15s;
+      background: var(--panel-2); }
+    .drop.drag { border-color: var(--accent); background: #20283a; }
+    .drop input { display: none; }
+    .drop .hint { color: var(--muted); font-size: .85rem; margin-top: 6px; }
+    .filename { margin-top: 12px; font-size: .9rem; }
+    .filename .id { color: var(--accent); font-weight: 600; }
+    button { font: inherit; cursor: pointer; border: none; border-radius: 8px; padding: 10px 20px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; font-weight: 600; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    .row { display: flex; gap: 12px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+    .msg { font-size: .9rem; }
+    .msg.err { color: var(--err); }
+    .msg.ok { color: var(--ok); }
+    .msg.muted { color: var(--muted); }
+    /* spinner */
+    .status { display: none; align-items: center; gap: 12px; margin-top: 4px; }
+    .status.show { display: flex; }
+    .spinner { width: 22px; height: 22px; border: 3px solid var(--border);
+      border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; flex: 0 0 auto; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .status .label { font-size: .95rem; }
+    .status .qpos { color: var(--muted); font-size: .85rem; }
+    /* result */
+    #result { display: none; }
+    #result.show { display: block; }
+    .result-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px; flex-wrap: wrap; }
+    .result-head a { color: var(--accent); font-size: .9rem; }
+    iframe { width: 100%; height: 78vh; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+    .apibar { font-size: .75rem; color: var(--muted); margin-top: 32px; word-break: break-all; }
+    .apibar code { color: var(--fg); background: var(--panel-2); padding: 1px 6px; border-radius: 4px; }
+    .apibar a { color: var(--accent); cursor: pointer; }
+    details { margin-top: 8px; }
+    summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+    details ul { color: var(--muted); font-size: .85rem; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>IIDX ☆12 到達確率ヒートマップ</h1>
+    <p class="sub">e-amusement のスコア CSV をアップロードすると、あなたのランプを教師に学習して
+      各譜面の到達確率を推定します（学習に約10分）。</p>
+
+    <div class="card" id="upload-card">
+      <label for="file">スコア CSV ファイル</label>
+      <div class="drop" id="drop">
+        <input type="file" id="file" accept=".csv,text/csv">
+        <div><strong>クリックして選択</strong> または ここにドラッグ＆ドロップ</div>
+        <div class="hint">e-amusement の SP スコア CSV（例: <code>4568-2836_sp_score.csv</code>）。最大 10MB。</div>
+      </div>
+      <div class="filename" id="filename"></div>
+
+      <div class="row">
+        <button id="submit" disabled>アップロードして学習</button>
+        <span class="msg muted" id="form-msg"></span>
+      </div>
+
+      <div class="status" id="status">
+        <div class="spinner"></div>
+        <div>
+          <div class="label" id="status-label">投入中…</div>
+          <div class="qpos" id="status-qpos"></div>
+        </div>
+      </div>
+
+      <details>
+        <summary>CSV について / うまくいかない時</summary>
+        <ul>
+          <li>ファイル名先頭の <code>XXXX-XXXX</code> から IIDX ID を取得します（リネームしないでください）。</li>
+          <li>e-amusement の「SP」スコアデータを CSV 形式でダウンロードしたものを使ってください。</li>
+          <li>文字コードは UTF-8（BOM 可）。</li>
+          <li>未プレーの曲は CSV に含まれません（仕様）。レベル内の欠損は到達率で補完して推定します。</li>
+        </ul>
+      </details>
+    </div>
+
+    <div class="card" id="result">
+      <div class="result-head">
+        <span class="msg ok">✓ 完成しました</span>
+        <a id="open-tab" target="_blank" rel="noopener">新しいタブで開く ↗</a>
+      </div>
+      <iframe id="heatmap" title="到達確率ヒートマップ"></iframe>
+    </div>
+
+    <div class="apibar">
+      API: <code id="api-display"></code> ・ <a id="api-change">変更</a>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    "use strict";
+
+    // ---- API base 設定 ------------------------------------------------------
+    // 優先順: ?api=... クエリ > localStorage > 既定。GitHub Pages は静的なので
+    // バックエンド(このPC + Cloudflare Tunnel)の URL をここで差し替える。
+    const DEFAULT_API = "https://CHANGE-ME.example.com"; // ← Cloudflare Tunnel のホスト名に置換 or ?api= で上書き
+    const qp = new URLSearchParams(location.search);
+    let API_BASE = (qp.get("api") || localStorage.getItem("api_base") || DEFAULT_API).replace(/\/+$/, "");
+    if (qp.get("api")) localStorage.setItem("api_base", API_BASE);
+
+    const MAX_BYTES = 10 * 1024 * 1024;
+    const POLL_MS = 4000;
+    const POLL_TIMEOUT_MS = 12 * 60 * 1000; // 10分学習 + 余裕
+
+    // ---- DOM ----------------------------------------------------------------
+    const $ = (id) => document.getElementById(id);
+    const drop = $("drop"), fileInput = $("file"), filenameEl = $("filename");
+    const submitBtn = $("submit"), formMsg = $("form-msg");
+    const statusEl = $("status"), statusLabel = $("status-label"), statusQpos = $("status-qpos");
+    const resultCard = $("result"), iframe = $("heatmap"), openTab = $("open-tab");
+
+    $("api-display").textContent = API_BASE;
+    $("api-change").onclick = () => {
+      const v = prompt("バックエンド API の URL", API_BASE);
+      if (v) { localStorage.setItem("api_base", v.replace(/\/+$/, "")); location.reload(); }
+    };
+
+    let selectedFile = null;
+    let pollTimer = null;
+
+    // ---- ファイル名 → IIDX ID 抽出 (フロント側の事前チェックのみ。正は backend) ----
+    function extractIidxId(name) {
+      const m = name.match(/(\d{4})-?(\d{4})/);
+      return m ? m[1] + m[2] : null;
+    }
+
+    function setFile(f) {
+      selectedFile = null;
+      filenameEl.textContent = "";
+      formMsg.textContent = ""; formMsg.className = "msg muted";
+      if (!f) { submitBtn.disabled = true; return; }
+
+      if (!/\.csv$/i.test(f.name)) {
+        formMsg.textContent = ".csv ファイルを選んでください"; formMsg.className = "msg err";
+        submitBtn.disabled = true; return;
+      }
+      if (f.size > MAX_BYTES) {
+        formMsg.textContent = "ファイルが大きすぎます（10MB まで）"; formMsg.className = "msg err";
+        submitBtn.disabled = true; return;
+      }
+      const id = extractIidxId(f.name);
+      if (!id) {
+        formMsg.textContent = "ファイル名から IIDX ID を取得できません（先頭が XXXX-XXXX 形式か確認）";
+        formMsg.className = "msg err"; submitBtn.disabled = true; return;
+      }
+      selectedFile = f;
+      filenameEl.innerHTML = `${escapeHtml(f.name)} ・ IIDX ID <span class="id">${id.slice(0,4)}-${id.slice(4)}</span>`;
+      submitBtn.disabled = false;
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+
+    // ---- ドラッグ＆ドロップ / 選択 ------------------------------------------
+    drop.onclick = () => fileInput.click();
+    fileInput.onchange = () => setFile(fileInput.files[0]);
+    ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => {
+      e.preventDefault(); drop.classList.add("drag");
+    }));
+    ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => {
+      e.preventDefault(); drop.classList.remove("drag");
+    }));
+    drop.addEventListener("drop", (e) => {
+      const f = e.dataTransfer.files[0];
+      if (f) { fileInput.files = e.dataTransfer.files; setFile(f); }
+    });
+
+    // ---- 状態表示 -----------------------------------------------------------
+    const STATUS_LABELS = {
+      submitting: "投入中…",
+      queued: "順番待ち…",
+      training: "学習中…（約10分かかります。タブを閉じても大丈夫です）",
+    };
+    function showStatus(key, qpos) {
+      statusEl.classList.add("show");
+      statusLabel.textContent = STATUS_LABELS[key] || key;
+      statusQpos.textContent = (qpos != null && qpos !== "") ? `（待ち ${qpos} 件目）` : "";
+    }
+    function hideStatus() { statusEl.classList.remove("show"); statusQpos.textContent = ""; }
+    function setFormMsg(text, cls) { formMsg.textContent = text; formMsg.className = "msg " + (cls || "muted"); }
+    function lockForm(locked) {
+      submitBtn.disabled = locked || !selectedFile;
+      fileInput.disabled = locked;
+      drop.style.pointerEvents = locked ? "none" : "";
+      drop.style.opacity = locked ? .55 : 1;
+    }
+
+    // ---- 投入 → ポーリング --------------------------------------------------
+    submitBtn.onclick = async () => {
+      if (!selectedFile) return;
+      resultCard.classList.remove("show");
+      lockForm(true); setFormMsg(""); showStatus("submitting");
+
+      let jobId;
+      try {
+        const fd = new FormData();
+        fd.append("file", selectedFile, selectedFile.name);
+        const res = await fetch(`${API_BASE}/jobs`, { method: "POST", body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || `アップロードに失敗しました (HTTP ${res.status})`);
+        }
+        jobId = data.job_id;
+        if (!jobId) throw new Error("サーバーから job_id が返りませんでした");
+      } catch (e) {
+        hideStatus(); lockForm(false);
+        setFormMsg(netMsg(e), "err");
+        return;
+      }
+      pollJob(jobId);
+    };
+
+    function netMsg(e) {
+      // fetch の TypeError は接続不可 / CORS。文言で案内。
+      if (e instanceof TypeError) return "バックエンドに接続できません（起動状況・API URL・CORS を確認）";
+      return e.message || String(e);
+    }
+
+    function pollJob(jobId) {
+      const startedAt = Date.now();
+      const tick = async () => {
+        if (Date.now() - startedAt > POLL_TIMEOUT_MS) {
+          hideStatus(); lockForm(false);
+          setFormMsg("タイムアウトしました。時間をおいて再度お試しください。", "err");
+          return;
+        }
+        try {
+          const res = await fetch(`${API_BASE}/jobs/${encodeURIComponent(jobId)}`);
+          if (!res.ok) throw new Error(`状態取得に失敗 (HTTP ${res.status})`);
+          const data = await res.json();
+          switch (data.status) {
+            case "queued":   showStatus("queued", data.queue_position); break;
+            case "training": showStatus("training"); break;
+            case "done":     hideStatus(); showResult(jobId); lockForm(false); return;
+            case "error":    hideStatus(); lockForm(false);
+                             setFormMsg("学習でエラーが発生しました: " + (data.error || "不明なエラー"), "err"); return;
+            default:         showStatus(data.status);
+          }
+        } catch (e) {
+          // 一過性のネットワークエラーは諦めずポーリング継続
+          showStatus("training");
+        }
+        pollTimer = setTimeout(tick, POLL_MS);
+      };
+      tick();
+    }
+
+    function showResult(jobId) {
+      const url = `${API_BASE}/jobs/${encodeURIComponent(jobId)}/heatmap`;
+      iframe.src = url;
+      openTab.href = url;
+      resultCard.classList.add("show");
+      setFormMsg("完成しました。下に表示しています。", "ok");
+      resultCard.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    window.addEventListener("beforeunload", () => { if (pollTimer) clearTimeout(pollTimer); });
+  })();
+  </script>
+</body>
+</html>
